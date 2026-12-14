@@ -2,7 +2,7 @@
   {
     "name": "ls_azure_sql_oltp",
     "properties": {
-      "description": "OLTP source database (TokoRetail). Replace REPLACE_ME with the SQL admin password, or use managed identity in production.",
+      "description": "OLTP source database (TokoRetail). Quick test: replace REPLACE_ME with the SQL admin password. Production: store the secret in Azure Key Vault and reference it with @Microsoft.KeyVault(SecretUri=...) — never commit a real password. Best: switch to a managed identity (see README).",
       "parameters": {
         "server": {
           "type": "string"
@@ -22,7 +22,7 @@
   {
     "name": "ls_azure_sql_dw",
     "properties": {
-      "description": "Warehouse database (TokoRetailDW): raw / stg / mart + sp_RefreshMart.",
+      "description": "Warehouse database (TokoRetailDW): raw / stg / mart + sp_RefreshMart. Same secret rules as ls_azure_sql_oltp: Key Vault reference for tests, managed identity for production.",
       "parameters": {
         "server": {
           "type": "string"

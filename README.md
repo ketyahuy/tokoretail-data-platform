@@ -47,10 +47,13 @@ Data Factory** version of the same pipeline.
 | `sql/03-transform-proc.sql` | `mart.sp_RefreshMart` — the whole "T" of ELT | Ch. 20 §5 |
 | `sql/04-verify.sql` | Row counts, revenue reconciliation, orphan keys | Ch. 20 §6 |
 | `sql/05-adf-support.sql` | `raw.sp_ResetRaw` — idempotent reload helper for ADF | Ch. 20 §5 |
+| `sql/06-write-procs.sql` | `sp_UpdateProductPrice` + `sp_AddOrder` — the app's only write path | — |
+| `sql/07-security.sql` | Least-privilege SQL login `tokoretail_app` (production pattern) | — |
 | `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify | Ch. 20 §5 |
 | `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
 | `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
 | `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
+| `docs/SECURITY.md` | Security model: least privilege, write procs, secrets handling | — |
 | `app/TokoRetailApp/` | ASP.NET Core Minimal API + Dapper + dashboard | Ch. 21, Ch. 16–18 |
 | `powerbi/tokoretail-sales.pbix` | **Built Power BI report** (KPI card, trend line, top-products bar) — verified 60 / 67,948,000 / 453 | Ch. 08–09 |
 | `powerbi/` | Build guide + `measures.dax` (connects to the mart) | Ch. 08–09 |
@@ -112,6 +115,17 @@ dotnet run --no-launch-profile --urls http://localhost:5003
 ```
 
 `GET /api/health` reports which environment and OLTP database the app uses.
+
+## Security
+
+Three rules (full model: `docs/SECURITY.md`):
+
+1. **Least privilege** — prod login `tokoretail_app` (`sql/07-security.sql`)
+   can only SELECT the OLTP source, load `raw`, and EXECUTE two procedures.
+2. **Writes go through stored procedures only** (`sql/06-write-procs.sql`) —
+   validation lives in the database; the API is a thin door.
+3. **Secrets never in git** — config layers end in environment variables;
+   Azure artifacts use placeholders / Key Vault / managed identity.
 
 ## API endpoints
 

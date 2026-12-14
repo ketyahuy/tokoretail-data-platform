@@ -96,11 +96,14 @@ app.MapPost("/api/products/price", async (PriceUpdateRequest req) =>
     await using var conn = new SqlConnection(connString);
     try
     {
+        // Writes go through a stored procedure (sql\06-write-procs.sql):
+        // validation and referential checks live in the database — the app
+        // is a thin door, and the prod login gets EXECUTE only
+        // (sql\07-security.sql).
         var sql = $@"
-            UPDATE [{oltpDb}].dbo.products
-               SET unit_price = @UnitPrice
-             WHERE product_id = @ProductId;
-            SELECT @@ROWCOUNT;";
+            EXEC [{oltpDb}].dbo.sp_UpdateProductPrice
+                 @ProductId = @ProductId,
+                 @UnitPrice = @UnitPrice;";
         var rows = await conn.ExecuteScalarAsync<int>(sql, req);
         if (rows == 0)
             return Results.NotFound(new { error = $"product {req.ProductId} not found in OLTP" });
@@ -123,17 +126,13 @@ app.MapPost("/api/orders", async (NewOrderRequest req) =>
     await using var conn = new SqlConnection(connString);
     try
     {
+        // Same pattern: header + line item in ONE transactional stored
+        // procedure, with validation and referential checks inside.
         var sql = $@"
-            DECLARE @orderId INT, @itemId INT;
-            INSERT INTO [{oltpDb}].dbo.orders (customer_id, order_date, status)
-            VALUES (@CustomerId, CAST(GETDATE() AS DATE), 'completed');
-            SET @orderId = SCOPE_IDENTITY();
-
-            INSERT INTO [{oltpDb}].dbo.order_items (order_id, product_id, qty)
-            VALUES (@orderId, @ProductId, @Qty);
-            SET @itemId = SCOPE_IDENTITY();
-
-            SELECT @orderId AS OrderId, @itemId AS OrderItemId;";
+            EXEC [{oltpDb}].dbo.sp_AddOrder
+                 @CustomerId = @CustomerId,
+                 @ProductId  = @ProductId,
+                 @Qty        = @Qty;";
         var r = await conn.QueryFirstAsync<OrderInsertResult>(sql, req);
         return Results.Ok(new
         {

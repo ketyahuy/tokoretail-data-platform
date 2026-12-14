@@ -82,7 +82,45 @@ the Azure path** — running it locally is harmless.
 
 ---
 
-## 5. Load the data and verify
+## 5. Write-path stored procedures — `06-write-procs.sql`
+
+```powershell
+.\invoke-sqlfile.ps1 -File ..\sql\06-write-procs.sql
+```
+
+What it does: creates the two stored procedures the app calls **instead of
+touching tables directly**:
+
+| Procedure | Purpose |
+| --- | --- |
+| `sp_UpdateProductPrice` | Validates + updates `products.unit_price`, returns rows updated |
+| `sp_AddOrder` | Validates + inserts an order header and its line item in ONE transaction |
+
+Why: validation and referential checks live **in the database** — the API is a
+thin door, and the production login gets `EXECUTE` only (next section). The
+real-company pattern: the database enforces its own rules.
+
+---
+
+## 6. Least-privilege login — `07-security.sql`
+
+```powershell
+.\invoke-sqlfile.ps1 -File ..\sql\07-security.sql
+```
+
+What it does: creates the SQL login `tokoretail_app` with the **minimal**
+permissions a production app needs — `SELECT` on `mart`, `EXECUTE` on the two
+write procs, no table-level DML anywhere. The password in the script is a
+placeholder; real deployments inject it from a secret store (see
+`docs\SECURITY.md`).
+
+> Local dev keeps using Windows auth — this login exists so the production
+> pattern is real and ready. On this machine SQL auth is Windows-only
+> (LoginMode 1), so the login is created but unused until Mixed Mode is enabled.
+
+---
+
+## 7. Load the data and verify
 
 1. Run the pipeline (see `..\pipeline\BUILD-STEP-BY-STEP.md`):
 
@@ -109,7 +147,7 @@ If all four pass, the databases are correct and ready for the app and Power BI.
 
 ---
 
-## 6. Alternative: run the scripts in SSMS / Azure Data Studio
+## 8. Alternative: run the scripts in SSMS / Azure Data Studio
 
 1. Open the script file (File → Open).
 2. Connect to `localhost\SQLEXPRESS`, Windows authentication.
@@ -121,7 +159,7 @@ like SSMS.
 
 ---
 
-## 7. View data from the command line (sqlcmd)
+## 9. View data from the command line (sqlcmd)
 
 `sqlcmd` (Microsoft.Sqlcmd) is installed. On this machine you must force
 shared memory with the **`lpc:` prefix** — plain `localhost\SQLEXPRESS` tries
@@ -166,6 +204,6 @@ SELECT TOP 10 * FROM TokoRetail.dbo.products;
 | Problem | Fix |
 | --- | --- |
 | *A network-related or instance-specific error* | Wrong instance name. Try `-Server ".\SQLEXPRESS"` or check `services.msc`. |
-| *Cannot open database "TokoRetailDW"* | Scripts must run in order: 01 → 02 → 03. |
+| *Cannot open database "TokoRetailDW"* | Scripts must run in order: 01 → 02 → 03 (then 05 / 06 / 07 for the app's write path + security). |
 | PowerShell blocks the script | Run via `powershell -NoProfile -ExecutionPolicy Bypass -File .\invoke-sqlfile.ps1 -File ..\sql\01-oltp-setup.sql`. |
 | Want the original baseline back after experiments | Re-run 01 and 02 (they drop + recreate), then `run-pipeline.ps1`. |
