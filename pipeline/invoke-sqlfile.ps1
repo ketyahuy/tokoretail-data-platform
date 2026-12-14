@@ -10,7 +10,10 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$File,
-    [string]$Server = "localhost\SQLEXPRESS"
+    [string]$Server = "localhost\SQLEXPRESS",
+    # -AsTable: emit result DataTables to the pipeline instead of printing
+    # them (used by test-all.ps1 to parse PASS/FAIL rows programmatically)
+    [switch]$AsTable
 )
 
 $ErrorActionPreference = "Stop"
@@ -36,7 +39,11 @@ try {
             [void]$adapter.Fill($ds)
             foreach ($table in $ds.Tables) {
                 if ($table.Rows.Count -gt 0 -or $table.Columns.Count -gt 0) {
-                    $table | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+                    # NOTE: the comma (,$table) stops PowerShell from
+                    # unrolling the DataTable into its DataRows as it passes
+                    # through the pipeline - callers get whole tables back.
+                    if ($AsTable) { ,$table }
+                    else { $table | Format-Table -AutoSize | Out-String -Width 200 | Write-Host }
                 }
             }
         } catch {

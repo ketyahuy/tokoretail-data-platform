@@ -37,6 +37,7 @@ Data Factory** version of the same pipeline.
 | **Azure Data Factory** | `azure/adf/` — ForEach+Copy pipeline, stored-proc activities, schedule trigger, import guide |
 | **Microsoft Power BI** | `powerbi/` — **built & verified `tokoretail-sales.pbix`** (KPI card + trend + top-products, same mart as the API) + DAX measures + build guide |
 | **Programming (.NET)** | `app/TokoRetailApp/` — Minimal API + Dapper + vanilla JS dashboard + **source-system write demo** (type a price/order → OLTP → pipeline → whole flow updates) |
+| **Data quality & monitoring** | `sql/09-quality-tests.sql` (11-check gate) + `pipeline/test-all.ps1` (exit-code gate) + `ops.pipeline_runs` audit + dashboard Pipeline Monitor |
 
 ## What's inside
 
@@ -49,8 +50,11 @@ Data Factory** version of the same pipeline.
 | `sql/05-adf-support.sql` | `raw.sp_ResetRaw` — idempotent reload helper for ADF | Ch. 20 §5 |
 | `sql/06-write-procs.sql` | `sp_UpdateProductPrice` + `sp_AddOrder` — the app's only write path | — |
 | `sql/07-security.sql` | Least-privilege SQL login `tokoretail_app` (production pattern) | — |
-| `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify | Ch. 20 §5 |
+| `sql/08-ops-audit.sql` | Pipeline audit table `ops.pipeline_runs` + `ops.vw_last_run` | — |
+| `sql/09-quality-tests.sql` | Data quality gate: 11 automated PASS/FAIL checks + verdict | — |
+| `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify (every run audited) | Ch. 20 §5 |
 | `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
+| `pipeline/test-all.ps1` | Quality-gate runner: 11 checks, exit 0 = PASS / 1 = FAIL | — |
 | `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
 | `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
 | `docs/SECURITY.md` | Security model: least privilege, write procs, secrets handling | — |
@@ -73,7 +77,7 @@ Data Factory** version of the same pipeline.
 - **Power BI Desktop** (optional, for the BI report) — `winget install Microsoft.PowerBI`
 - **Azure CLI + subscription** (optional, for the cloud deploy) — https://aka.ms/installazurecli
 
-## Run it (5 commands)
+## Run it (7 commands)
 
 ```powershell
 cd pipeline
@@ -83,10 +87,16 @@ cd pipeline
 .\invoke-sqlfile.ps1 -File ..\sql\02-warehouse-setup.sql
 .\invoke-sqlfile.ps1 -File ..\sql\03-transform-proc.sql
 
-# 4. Run the pipeline (land -> transform -> verify)
+# 4. Create the pipeline audit table (one-time; monitoring reads it)
+.\invoke-sqlfile.ps1 -File ..\sql\08-ops-audit.sql
+
+# 5. Run the pipeline (audit -> land -> transform -> verify)
 .\run-pipeline.ps1
 
-# 5. Start the app -> open http://localhost:5002
+# 6. Gate it: 11 quality checks, exit 0 = PASS
+.\test-all.ps1
+
+# 7. Start the app -> open http://localhost:5002
 cd ..\app\TokoRetailApp
 dotnet run
 ```
@@ -127,15 +137,30 @@ Three rules (full model: `docs/SECURITY.md`):
 3. **Secrets never in git** — config layers end in environment variables;
    Azure artifacts use placeholders / Key Vault / managed identity.
 
+## Quality gate & monitoring
+
+- **Gate** — `sql\09-quality-tests.sql` runs **11 automated checks** (row
+  counts vs source, revenue/units reconciliation, orphan keys, NULLs,
+  duplicate order lines, value sanity, mart not empty). `pipeline\test-all.ps1`
+  runs them and prints a verdict: **exit 0 = PASS, 1 = FAIL** — *no green
+  gate, no promotion*.
+- **Audit** — every pipeline run (from the script *or* the dashboard button)
+  records one row in `ops.pipeline_runs`: start/finish, `RUNNING →
+  SUCCESS/FAILED`, counts, error message.
+- **Monitor** — the dashboard's **🩺 Pipeline Monitor** panel shows the last
+  5 runs (status badges, counts, revenue); `GET /api/health` and
+  `GET /api/pipeline/status` expose the same table.
+
 ## API endpoints
 
 | Endpoint | Returns | Consumed by |
 |---|---|---|
-| `GET /api/health` | liveness probe | monitoring |
+| `GET /api/health` | liveness probe + environment + last pipeline run | monitoring |
 | `GET /api/sales/summary` | orders, revenue, units (KPI cards) | dashboard |
 | `GET /api/sales/monthly` | revenue per year-month (trend chart) | dashboard |
 | `GET /api/sales/top` | top 5 products by revenue | dashboard |
 | `GET /api/catalog` | customers + products (write-form dropdowns) | dashboard |
+| `GET /api/pipeline/status` | last 5 runs from `ops.pipeline_runs` | Pipeline Monitor panel |
 
 **Writes (source-system demo — OLTP + the real pipeline):**
 
@@ -143,7 +168,7 @@ Three rules (full model: `docs/SECURITY.md`):
 |---|---|
 | `POST /api/products/price` | Updates a product's unit price **in the OLTP source**. `sp_RefreshMart` re-prices every fact row of that product, so one UPDATE changes revenue across the whole mart. |
 | `POST /api/orders` | Inserts a new order (header + line item) **into the OLTP source** — exactly what a POS/checkout app would do. |
-| `POST /api/pipeline/run` | Runs the **real ELT pipeline** (same SQL as `pipeline\run-pipeline.ps1`): land OLTP→raw, `sp_RefreshMart`, return per-stage row counts. |
+| `POST /api/pipeline/run` | Runs the **real ELT pipeline** (same SQL as `pipeline\run-pipeline.ps1`): audit row → land OLTP→raw, `sp_RefreshMart`, return per-stage row counts. |
 
 The dashboard's **✍️ Write to Source** panel chains these: type a price or a
 new order → write hits OLTP → pipeline re-lands raw → stg → mart → KPI cards
@@ -179,10 +204,13 @@ changes from a PowerShell script to a scheduled ADF pipeline.
 4. **Verification built in** — `04-verify.sql` reconciles mart revenue against
    OLTP revenue and checks for orphan foreign keys. A pipeline that can't
    prove its own correctness isn't done.
-5. **Config separated from code** — connection string lives in
+5. **Quality gate with an exit code** — `test-all.ps1` turns 11 data-quality
+   checks into a machine-readable verdict (0 = PASS). CI/CD and promotion
+   scripts check that code, not a human's eyes.
+6. **Config separated from code** — connection string lives in
    `appsettings.json`; the app authenticates with the least privilege it
    needs (read-only mart access in production).
-6. **One warehouse, many consumers** — the API and Power BI query the same
+7. **One warehouse, many consumers** — the API and Power BI query the same
    mart and must show identical numbers (60 / 67,948,000 / 453 on seed data).
 
 ## Known simplifications (say these out loud in the interview)
@@ -206,5 +234,7 @@ changes from a PowerShell script to a scheduled ADF pipeline.
 | `dotnet` not found | Install .NET 8 SDK, restart the terminal |
 | `/api/sales/*` returns 500 "not supported on this platform" | `Microsoft.Data.SqlClient` 8.x ships no net8.0 assets — the csproj pins **5.2.2** for this reason |
 | Chart empty but KPIs fine | Browser console — usually a CDN (Chart.js) network block |
+| Pipeline prints *Audit: SKIPPED* | Run `sql\08-ops-audit.sql` once — the pipeline works without it, but nothing is recorded |
+| `test-all.ps1` exits 1 | Read the FAIL rows — fix the data or the pipeline, re-run, and only then promote |
 | Power BI can't connect to `localhost\SQLEXPRESS` | Use **Server** = `localhost\SQLEXPRESS`, **Database** = `TokoRetailDW`, data mode **Import** |
 | Every connection fails (error 26 / 40 / timeout) but the service shows *Running* | The engine hung inside the service — restart it from an **admin** PowerShell: `Restart-Service 'MSSQL$SQLEXPRESS' -Force` |

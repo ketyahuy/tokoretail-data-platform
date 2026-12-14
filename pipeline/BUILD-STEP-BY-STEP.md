@@ -41,6 +41,8 @@ Key design points (say these in an interview):
 - The transaction makes the land step **all-or-nothing** — a failure leaves raw untouched.
 - All transformation logic lives in **one version-controlled stored procedure**,
   not in scattered tool clicks.
+- **Every run is audited** in `ops.pipeline_runs` (`..\sql\08-ops-audit.sql`) —
+  the dashboard's *Pipeline monitor* panel and `/api/health` read the same table.
 
 ---
 
@@ -54,19 +56,24 @@ Expected output:
 
 ```
 === TOKORETAIL ELT PIPELINE ===
-Server: localhost\SQLEXPRESS  |  Source: TokoRetail  ->  Warehouse: TokoRetailDW
+Server: localhost\SQLEXPRESS  |  Source: TokoRetail  ->  Warehouse: TokoRetailDW  |  Env: DEV
 
+[0/3] Audit: run #3 recorded (RUNNING) ....... ok
 [1/3] Extract + land into raw ......... done
 [2/3] Transform into stg + mart ....... done
 [3/3] Verify:
 
-raw_orders  fact_rows  months_covered  mart_revenue
-60          150        11              67948000
+raw_orders fact_rows months_covered mart_revenue
+---------- --------- -------------- -------------
+        60       150             11  67948000.00
 
+Audit: run #3 closed as SUCCESS.
 Pipeline complete. The mart is ready for Power BI and the web app.
 ```
 
-(11 months because the sample data has no February 2026 orders.)
+(11 months because the sample data has no February 2026 orders. The `[0/3]`
+audit line appears only if `..\sql\08-ops-audit.sql` was run — otherwise you
+get a yellow *Audit: SKIPPED* hint and the pipeline still runs.)
 
 Other options:
 
@@ -89,7 +96,31 @@ queries return **60 / 67,948,000 / 453**.
 
 ---
 
-## 4. Re-run it any time (it is safe)
+## 4. Gate it — the quality tests
+
+Verification (section 3) is for humans. The **gate** is for machines — and
+for your peace of mind before promoting anything:
+
+```powershell
+.\test-all.ps1
+```
+
+What it does: runs `..\sql\09-quality-tests.sql` (**11 automated checks** —
+row counts vs source, revenue/units reconciliation, orphan keys, NULLs,
+duplicate order lines, value sanity, mart not empty), prints the full
+PASS/FAIL report, then checks the app's `/api/health` (soft — the dashboard
+may simply be off).
+
+**Exit code 0 = PASS, 1 = FAIL.** In a real platform this exit code is what
+CI/CD and promotion scripts check — *no green gate, no promotion*.
+
+UAT: `.\test-all.ps1 -WhDb TokoRetailDW_UAT -OltpDb TokoRetail_UAT`
+(database names are substituted into temp copies; the checked-in SQL files
+stay DEV-default).
+
+---
+
+## 5. Re-run it any time (it is safe)
 
 - The pipeline is idempotent — run it as often as you like.
 - The web app calls it automatically after every write (price change or new
@@ -100,7 +131,7 @@ queries return **60 / 67,948,000 / 453**.
 
 ---
 
-## 5. Do it manually in SSMS (to understand the script)
+## 6. Do it manually in SSMS (to understand the script)
 
 The script is only two SQL statements — you can run them yourself:
 
@@ -134,4 +165,5 @@ EXEC mart.sp_RefreshMart;
 | *Could not find stored procedure 'mart.sp_RefreshMart'* | Run `..\sql\03-transform-proc.sql` first. |
 | *Cannot open database "TokoRetailDW"* | Run `..\sql\02-warehouse-setup.sql` first. |
 | PowerShell blocks the script | `powershell -NoProfile -ExecutionPolicy Bypass -File .\run-pipeline.ps1`. |
+| *Audit: SKIPPED* warning | Run `..\sql\08-ops-audit.sql` once to create the audit table; the pipeline works without it, but nothing is recorded. |
 | Numbers look stale | You changed data but did not re-run — run the pipeline again (or use the app, which does it for you). |

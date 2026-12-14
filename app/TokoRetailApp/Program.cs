@@ -16,9 +16,39 @@ var oltpDb = builder.Configuration["Pipeline:OltpDatabase"] ?? "TokoRetail";
 if (!System.Text.RegularExpressions.Regex.IsMatch(oltpDb, "^[A-Za-z0-9_]+$"))
     throw new InvalidOperationException("Pipeline:OltpDatabase contains invalid characters.");
 
-// Health check — handy for demos and monitoring
-app.MapGet("/api/health", () => Results.Ok(new
-    { status = "ok", time = DateTime.UtcNow, environment = app.Environment.EnvironmentName, oltpDatabase = oltpDb }));
+// Environment label for the audit table (ops.pipeline_runs): the UAT
+// warehouse name ends in _UAT — same heuristic as pipeline\run-pipeline.ps1.
+var whCatalog = new SqlConnectionStringBuilder(connString).InitialCatalog;
+var envName = whCatalog.EndsWith("_UAT", StringComparison.OrdinalIgnoreCase) ? "UAT" : "DEV";
+
+// Health check — handy for demos and monitoring. Includes the LAST pipeline
+// run (ops.pipeline_runs) so "is the data fresh?" has an answer. Graceful:
+// if the audit table is missing (sql\08-ops-audit.sql not run yet), health
+// still returns ok with lastRun = null.
+app.MapGet("/api/health", async () =>
+{
+    PipelineRun? lastRun = null;
+    try
+    {
+        await using var conn = new SqlConnection(connString);
+        lastRun = await conn.QueryFirstOrDefaultAsync<PipelineRun>(@"
+            SELECT TOP 1 run_id AS RunId, environment AS Environment,
+                         started_at AS StartedAt, finished_at AS FinishedAt,
+                         status AS Status, raw_orders AS RawOrders,
+                         fact_rows AS FactRows, mart_revenue AS MartRevenue,
+                         error_message AS ErrorMessage
+            FROM ops.vw_last_run;");
+    }
+    catch (SqlException) { /* audit table missing — health stays ok */ }
+    return Results.Ok(new
+    {
+        status = "ok",
+        time = DateTime.UtcNow,
+        environment = app.Environment.EnvironmentName,
+        oltpDatabase = oltpDb,
+        lastRun
+    });
+});
 
 // Endpoint 1: sales summary (KPI cards) — reads the MART (star schema, Ch. 20)
 app.MapGet("/api/sales/summary", async () =>
@@ -155,6 +185,21 @@ app.MapPost("/api/orders", async (NewOrderRequest req) =>
 app.MapPost("/api/pipeline/run", async () =>
 {
     await using var conn = new SqlConnection(connString);
+
+    // [0] AUDIT: record this run (RUNNING) in ops.pipeline_runs, so the
+    // dashboard's Pipeline monitor and /api/health can answer "when did the
+    // pipeline last run?". Graceful: if the audit table is missing (run
+    // sql\08-ops-audit.sql to create it), the pipeline still runs.
+    int? runId = null;
+    try
+    {
+        runId = await conn.ExecuteScalarAsync<int>($@"
+            INSERT INTO ops.pipeline_runs (environment, started_at, status)
+            VALUES (N'{envName}', SYSUTCDATETIME(), N'RUNNING');
+            SELECT CAST(SCOPE_IDENTITY() AS INT);");
+    }
+    catch (SqlException) { /* audit table missing — keep going */ }
+
     var sql = $@"
         BEGIN TRANSACTION;
         TRUNCATE TABLE raw.customers;
@@ -186,11 +231,66 @@ app.MapPost("/api/pipeline/run", async () =>
     try
     {
         var result = await conn.QueryFirstAsync<PipelineResult>(sql);
+
+        // Close the audit row: SUCCESS + the key counts
+        if (runId is not null)
+        {
+            await conn.ExecuteAsync(@"
+                UPDATE ops.pipeline_runs
+                   SET finished_at = SYSUTCDATETIME(), status = N'SUCCESS',
+                       raw_orders = @RawOrders, fact_rows = @FactRows,
+                       mart_revenue = @MartRevenue
+                 WHERE run_id = @RunId;",
+                new { RunId = runId.Value, result.RawOrders, result.FactRows, result.MartRevenue });
+        }
         return Results.Ok(result);
     }
     catch (SqlException ex)
     {
+        // Close the audit row: FAILED + the error (truncated to column size).
+        // Uses a FRESH connection: the failed batch may have left an open
+        // transaction on `conn`, which would swallow this UPDATE on dispose.
+        if (runId is not null)
+        {
+            try
+            {
+                await using var auditConn = new SqlConnection(connString);
+                var msg = ex.Message.Length > 400 ? ex.Message[..400] : ex.Message;
+                await auditConn.ExecuteAsync(@"
+                    UPDATE ops.pipeline_runs
+                       SET finished_at = SYSUTCDATETIME(), status = N'FAILED',
+                           error_message = @Msg
+                     WHERE run_id = @RunId;",
+                    new { RunId = runId.Value, Msg = msg });
+            }
+            catch (SqlException) { /* audit is best-effort — never mask the real error */ }
+        }
         return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+// Pipeline monitor: the last 5 runs from the audit table — the SAME table
+// pipeline\run-pipeline.ps1 writes to, so dashboard runs and local runs
+// appear in one history. auditReady = false means sql\08-ops-audit.sql
+// has not been run yet (the frontend shows a hint instead of a table).
+app.MapGet("/api/pipeline/status", async () =>
+{
+    await using var conn = new SqlConnection(connString);
+    try
+    {
+        var rows = await conn.QueryAsync<PipelineRun>(@"
+            SELECT TOP 5 run_id AS RunId, environment AS Environment,
+                         started_at AS StartedAt, finished_at AS FinishedAt,
+                         status AS Status, raw_orders AS RawOrders,
+                         fact_rows AS FactRows, mart_revenue AS MartRevenue,
+                         error_message AS ErrorMessage
+            FROM ops.pipeline_runs
+            ORDER BY run_id DESC;");
+        return Results.Ok(new { auditReady = true, runs = rows });
+    }
+    catch (SqlException)
+    {
+        return Results.Ok(new { auditReady = false, runs = Array.Empty<PipelineRun>() });
     }
 });
 
@@ -210,3 +310,5 @@ record PriceUpdateRequest(int ProductId, decimal UnitPrice);
 record NewOrderRequest(int CustomerId, int ProductId, int Qty);
 record OrderInsertResult(int OrderId, int OrderItemId);
 record PipelineResult(int RawOrders, int RawOrderItems, int FactRows, decimal MartRevenue, int MonthsCovered);
+record PipelineRun(int RunId, string Environment, DateTime StartedAt, DateTime? FinishedAt,
+                   string Status, int? RawOrders, int? FactRows, decimal? MartRevenue, string? ErrorMessage);

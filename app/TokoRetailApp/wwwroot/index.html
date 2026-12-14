@@ -101,6 +101,26 @@
         <span id="write-status" class="write-status"></span>
       </div>
     </section>
+
+    <!-- Pipeline monitor: the last 5 runs from the audit table
+         (ops.pipeline_runs, sql\08-ops-audit.sql). The SAME table
+         pipeline\run-pipeline.ps1 writes to, so dashboard runs and local
+         runs appear in one history. -->
+    <section class="panel">
+      <h2>🩺 Pipeline Monitor <span class="muted-hint">(last 5 runs · ops.pipeline_runs)</span></h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Run</th><th>Env</th><th>Started (UTC)</th><th>Status</th>
+            <th>Raw orders</th><th>Fact rows</th><th>Revenue</th>
+          </tr>
+        </thead>
+        <tbody id="pipeline-runs">
+          <tr><td colspan="7" class="loading">Loading…</td></tr>
+        </tbody>
+      </table>
+      <p class="write-note" id="pipeline-hint" hidden></p>
+    </section>
   </main>
 
   <footer>

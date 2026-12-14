@@ -109,11 +109,63 @@ async function loadTop() {
     .join("");
 }
 
+// ---------- Pipeline monitor (audit table ops.pipeline_runs) ----------
+// Shows the last 5 pipeline runs — dashboard runs (POST /api/pipeline/run)
+// and local runs (pipeline\run-pipeline.ps1) land in the same table.
+const esc = (s) => String(s)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// Show the stored UTC value as-is (SQL writes SYSUTCDATETIME(); the API
+// sends it without a timezone marker, so we must not shift it).
+const fmtUtc = (iso) => (iso ? iso.replace("T", " ").slice(0, 19) + " UTC" : "–");
+
+const badge = (text, cls, title) =>
+  `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${text}</span>`;
+
+async function loadPipelineStatus() {
+  const data = await getJson("/api/pipeline/status");
+  const tbody = document.getElementById("pipeline-runs");
+  const hint = document.getElementById("pipeline-hint");
+
+  if (!data.auditReady) {
+    tbody.innerHTML = `<tr><td colspan="7" class="loading">Audit table not found</td></tr>`;
+    hint.hidden = false;
+    hint.textContent = "Run sql\\08-ops-audit.sql to enable the pipeline audit table.";
+    return;
+  }
+  hint.hidden = true;
+
+  if (data.runs.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="loading">No runs recorded yet</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = data.runs
+    .map((r) => {
+      const st = r.status === "SUCCESS" ? badge("SUCCESS", "ok")
+               : r.status === "FAILED"  ? badge("FAILED", "err", r.errorMessage)
+               :                          badge("RUNNING", "run");
+      const env = badge(r.environment, r.environment === "UAT" ? "uat" : "dev");
+      return `
+      <tr>
+        <td>#${r.runId}</td>
+        <td>${env}</td>
+        <td>${fmtUtc(r.startedAt)}</td>
+        <td>${st}</td>
+        <td>${r.rawOrders != null ? fmtNum(r.rawOrders) : "–"}</td>
+        <td>${r.factRows != null ? fmtNum(r.factRows) : "–"}</td>
+        <td>${r.martRevenue != null ? fmtMoney(r.martRevenue) : "–"}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
 // ---------- Refresh everything + stamp the time ----------
 async function refreshAll() {
   const status = document.getElementById("api-status");
   try {
-    await Promise.all([loadSummary(), loadMonthly(), loadTop()]);
+    await Promise.all([loadSummary(), loadMonthly(), loadTop(), loadPipelineStatus()]);
     document.getElementById("last-updated").textContent =
       new Date().toLocaleTimeString("en-US");
     status.textContent = "API connected";

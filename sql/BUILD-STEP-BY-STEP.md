@@ -120,7 +120,26 @@ placeholder; real deployments inject it from a secret store (see
 
 ---
 
-## 7. Load the data and verify
+## 7. Pipeline audit table — `08-ops-audit.sql`
+
+```powershell
+.\invoke-sqlfile.ps1 -File ..\sql\08-ops-audit.sql
+```
+
+What it does: creates the `ops` schema + `ops.pipeline_runs` — one row per
+pipeline run (start/finish time, `RUNNING` → `SUCCESS`/`FAILED`, key counts,
+error message) — plus `ops.vw_last_run`, a quick "last run" view.
+
+Why: monitoring. Real platforms answer *"when did the pipeline last run, and
+did it succeed?"* from an audit table, not from memory. Both writers record
+here: `pipeline\run-pipeline.ps1` and the dashboard's **Run pipeline** button.
+The dashboard's *Pipeline monitor* panel and `/api/health` read the same table.
+
+> One-time setup — run once after step 2 (or any time afterwards). Safe to re-run.
+
+---
+
+## 8. Load the data and verify
 
 1. Run the pipeline (see `..\pipeline\BUILD-STEP-BY-STEP.md`):
 
@@ -147,7 +166,43 @@ If all four pass, the databases are correct and ready for the app and Power BI.
 
 ---
 
-## 8. Alternative: run the scripts in SSMS / Azure Data Studio
+## 9. Quality gate — `09-quality-tests.sql` + `test-all.ps1`
+
+After every pipeline run, gate the data before anyone trusts it:
+
+```powershell
+.\test-all.ps1
+```
+
+What it does: runs `09-quality-tests.sql` — **11 automated checks** — and
+prints a PASS/FAIL report plus a verdict:
+
+| # | Check |
+| --- | --- |
+| 1–4 | Row counts: `raw` = OLTP source (customers / products / orders / order_items) |
+| 5–6 | Revenue + units reconciliation: source = mart |
+| 7 | Orphan keys: fact → dims must be 0 |
+| 8 | No NULL keys or measures in `fact_sales` |
+| 9 | No duplicate order lines (`order_line_id` — the fact grain) |
+| 10 | Value sanity: qty > 0, revenue ≥ 0 |
+| 11 | Mart not empty |
+
+`test-all.ps1` also prints `04-verify.sql` for humans and checks the app's
+`/api/health` (soft — the dashboard may simply be off). **Exit code 0 = PASS,
+1 = FAIL**: a non-zero code means *do not promote, do not trust the mart*.
+
+UAT: `.\test-all.ps1 -WhDb TokoRetailDW_UAT -OltpDb TokoRetail_UAT` — the
+script substitutes the database names into temporary copies; the checked-in
+SQL files stay DEV-default and untouched.
+
+> The gate earned its keep on day one: during development it caught a wrong
+> "duplicate rows" test — the fact grain is the order LINE, and one order may
+> legitimately buy the same product on two lines. The test was corrected to
+> check `order_line_id`, the real grain. That is what a quality gate is for.
+
+---
+
+## 10. Alternative: run the scripts in SSMS / Azure Data Studio
 
 1. Open the script file (File → Open).
 2. Connect to `localhost\SQLEXPRESS`, Windows authentication.
@@ -159,7 +214,7 @@ like SSMS.
 
 ---
 
-## 9. View data from the command line (sqlcmd)
+## 11. View data from the command line (sqlcmd)
 
 `sqlcmd` (Microsoft.Sqlcmd) is installed. On this machine you must force
 shared memory with the **`lpc:` prefix** — plain `localhost\SQLEXPRESS` tries
@@ -204,6 +259,6 @@ SELECT TOP 10 * FROM TokoRetail.dbo.products;
 | Problem | Fix |
 | --- | --- |
 | *A network-related or instance-specific error* | Wrong instance name. Try `-Server ".\SQLEXPRESS"` or check `services.msc`. |
-| *Cannot open database "TokoRetailDW"* | Scripts must run in order: 01 → 02 → 03 (then 05 / 06 / 07 for the app's write path + security). |
+| *Cannot open database "TokoRetailDW"* | Scripts must run in order: 01 → 02 → 03 (then 05 / 06 / 07 for the write path + security, 08 for the audit table; 09 is the quality gate — run it after the pipeline). |
 | PowerShell blocks the script | Run via `powershell -NoProfile -ExecutionPolicy Bypass -File .\invoke-sqlfile.ps1 -File ..\sql\01-oltp-setup.sql`. |
 | Want the original baseline back after experiments | Re-run 01 and 02 (they drop + recreate), then `run-pipeline.ps1`. |
