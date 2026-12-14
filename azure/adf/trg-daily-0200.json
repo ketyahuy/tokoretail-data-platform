@@ -1,0 +1,17 @@
+{
+  "name": "trg_daily_0200",
+  "properties": {
+    "description": "Nightly ELT run at 02:00 Singapore time (after business hours).",
+    "annotations": [],
+    "runtimeSecurity": "LimitedAccess",
+    "type": "ScheduleTrigger",
+    "typeProperties": {
+      "recurrence": {
+        "frequency": "Day",
+        "interval": 1,
+        "time": "02:00:00",
+        "timeZone": "Singapore"
+      }
+    }
+  }
+}

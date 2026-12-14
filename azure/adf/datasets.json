@@ -1,0 +1,50 @@
+[
+  {
+    "name": "ds_oltp_table",
+    "properties": {
+      "description": "Parameterized source: any table in the OLTP database.",
+      "parameters": {
+        "tableName": {
+          "type": "string"
+        }
+      },
+      "annotations": [],
+      "type": "AzureSqlTable",
+      "schema": [],
+      "linkedServiceName": {
+        "referenceName": "ls_azure_sql_oltp",
+        "type": "LinkedServiceReference"
+      },
+      "typeProperties": {
+        "table": {
+          "value": "@dataset().tableName",
+          "type": "Expression"
+        }
+      }
+    }
+  },
+  {
+    "name": "ds_raw_table",
+    "properties": {
+      "description": "Parameterized sink: any raw.* table in the warehouse (e.g. raw.customers).",
+      "parameters": {
+        "tableName": {
+          "type": "string"
+        }
+      },
+      "annotations": [],
+      "type": "AzureSqlTable",
+      "schema": [],
+      "linkedServiceName": {
+        "referenceName": "ls_azure_sql_dw",
+        "type": "LinkedServiceReference"
+      },
+      "typeProperties": {
+        "table": {
+          "value": "@dataset().tableName",
+          "type": "Expression"
+        }
+      }
+    }
+  }
+]

@@ -1,0 +1,112 @@
+{
+  "name": "pl_elt",
+  "properties": {
+    "description": "TokoRetail ELT: reset raw -> copy OLTP tables into raw -> rebuild stg+mart via sp_RefreshMart. Mirrors pipeline/run-pipeline.ps1 (local) step for step.",
+    "parameters": {
+      "tables": {
+        "type": "array",
+        "defaultValue": [ "customers", "products", "orders", "order_items" ]
+      }
+    },
+    "activities": [
+      {
+        "name": "sp_reset_raw",
+        "type": "ExecuteProcedure",
+        "description": "Truncate the raw tables so the copy step is idempotent.",
+        "dependsOn": [],
+        "policy": { "timeout": "0.02:00:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+        "typeProperties": {
+          "procedure": "raw.sp_ResetRaw",
+          "linkedServiceName": {
+            "referenceName": "ls_azure_sql_dw",
+            "type": "LinkedServiceReference"
+          }
+        }
+      },
+      {
+        "name": "copy_tables_to_raw",
+        "type": "ForEach",
+        "description": "One Copy per table: OLTP table -> raw table (schema-qualified).",
+        "dependsOn": [
+          {
+            "activity": "sp_reset_raw",
+            "dependencyConditions": [ "Succeeded" ]
+          }
+        ],
+        "typeProperties": {
+          "items": {
+            "value": "@pipeline().parameters.tables",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "copy_table",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": { "timeout": "0.10:00:00", "retry": 2, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+              "typeProperties": {
+                "source": {
+                  "type": "AzureSqlSource",
+                  "queryTimeout": "02:00:00",
+                  "partitionOption": "None"
+                },
+                "sink": {
+                  "type": "AzureSqlSink",
+                  "writeBehavior": "write",
+                  "sqlWriterUseTableLock": false,
+                  "disableStoredProcedure": false
+                },
+                "enableStaging": false
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_oltp_table",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "tableName": {
+                      "value": "@item()",
+                      "type": "Expression"
+                    }
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_raw_table",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "tableName": {
+                      "value": "@concat('raw.', item())",
+                      "type": "Expression"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "sp_refresh_mart",
+        "type": "ExecuteProcedure",
+        "description": "The whole 'T' of ELT lives in T-SQL: raw -> stg -> mart (star schema).",
+        "dependsOn": [
+          {
+            "activity": "copy_tables_to_raw",
+            "dependencyConditions": [ "Succeeded" ]
+          }
+        ],
+        "typeProperties": {
+          "procedure": "mart.sp_RefreshMart",
+          "linkedServiceName": {
+            "referenceName": "ls_azure_sql_dw",
+            "type": "LinkedServiceReference"
+          }
+        }
+      }
+    ],
+    "annotations": [ "tokoretail", "elt" ]
+  }
+}

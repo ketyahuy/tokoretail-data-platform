@@ -1,0 +1,171 @@
+# 🛍️ TokoRetail Data Platform — Interview Project
+
+A complete, end-to-end **data engineering mini-platform** built as the interview
+capstone for the *Programmer & Data Engineer* role (see
+`azure-data-engineering-guide/` chapters 19–21). It demonstrates the full
+lifecycle: **OLTP source → ELT pipeline → warehouse (raw/stg/mart) → star
+schema → API + Power BI dashboards**, with a ready-to-deploy **Azure +
+Data Factory** version of the same pipeline.
+
+```
+┌─────────────┐  extract+land   ┌──────────────────────────────┐
+│  TokoRetail │ ──────────────► │  TokoRetailDW                │
+│  (OLTP)     │  cross-db INSERT│  raw ─► stg ─► mart          │
+│  4 tables   │                 │  (sp_RefreshMart, T-SQL)     │
+└─────────────┘                 └──────┬──────────────┬────────┘
+     local: run-pipeline.ps1           │              │
+     cloud: ADF pl_elt (nightly) ──────┘              │
+                                    3 queries         │ 4 mart tables
+                                 ┌────────────────▼───────────────┐
+                                 │   .NET 8 API + Dapper          │
+                                 │   + HTML/JS dashboard (:5002)  │
+                                 └────────────────┬───────────────┘
+                              ┌───────────────────▼──────────────┐
+                              │   Power BI Desktop               │
+                              │   (same star schema, DAX KPIs)   │
+                              └──────────────────────────────────┘
+```
+
+## Skill coverage (the job posting → where it lives here)
+
+| Posting requirement | Demonstrated by |
+|---|---|
+| **ETL / ELT** | `pipeline/run-pipeline.ps1` (local) + `azure/adf/pl-elt.json` (cloud) — land raw, transform in SQL |
+| **Data warehousing** | `sql/02-warehouse-setup.sql` — raw / stg / mart layers, `sql/04-verify.sql` reconciliation |
+| **Data modeling** | Star schema: `dim_date`, `dim_customer`, `dim_product`, `fact_sales` (declared grain: one row per order line) |
+| **Azure cloud services** | `azure/main.bicep` — Azure SQL, Data Lake storage (Gen2), Data Factory, managed identity |
+| **Azure Data Factory** | `azure/adf/` — ForEach+Copy pipeline, stored-proc activities, schedule trigger, import guide |
+| **Microsoft Power BI** | `powerbi/` — **built & verified `tokoretail-sales.pbix`** (KPI card + trend + top-products, same mart as the API) + DAX measures + build guide |
+| **Programming (.NET)** | `app/TokoRetailApp/` — Minimal API + Dapper + vanilla JS dashboard + **source-system write demo** (type a price/order → OLTP → pipeline → whole flow updates) |
+
+## What's inside
+
+| Path | What it is | Guide chapter |
+|---|---|---|
+| `sql/01-oltp-setup.sql` | Source system: 4 tables + sample data | Ch. 02 |
+| `sql/02-warehouse-setup.sql` | Warehouse: `raw` / `stg` / `mart` schemas, star DDL | Ch. 20 §3–4 |
+| `sql/03-transform-proc.sql` | `mart.sp_RefreshMart` — the whole "T" of ELT | Ch. 20 §5 |
+| `sql/04-verify.sql` | Row counts, revenue reconciliation, orphan keys | Ch. 20 §6 |
+| `sql/05-adf-support.sql` | `raw.sp_ResetRaw` — idempotent reload helper for ADF | Ch. 20 §5 |
+| `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify | Ch. 20 §5 |
+| `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
+| `app/TokoRetailApp/` | ASP.NET Core Minimal API + Dapper + dashboard | Ch. 21, Ch. 16–18 |
+| `powerbi/tokoretail-sales.pbix` | **Built Power BI report** (KPI card, trend line, top-products bar) — verified 60 / 67,948,000 / 453 | Ch. 08–09 |
+| `powerbi/` | Build guide + `measures.dax` (connects to the mart) | Ch. 08–09 |
+| `azure/main.bicep` | IaC: Azure SQL (OLTP+DW), Data Lake storage, Data Factory | Ch. 11–12 |
+| `azure/deploy.ps1` | One-command Azure deployment (needs CLI + subscription) | Ch. 11 |
+| `azure/adf/` | Importable ADF pipeline, datasets, linked services, trigger | Ch. 14 |
+| `PROJECT-REPORT.md` | Deep from-scratch reference: setup, flow, every file, verified numbers, lessons | all |
+| `COMPLETE-PROJECT-LEARNING-GUIDE.md` | Beginner-friendly file-by-file walkthrough (WHAT/WHY/HOW) + glossary + interview Qs | all |
+
+> **Every folder has a `BUILD-STEP-BY-STEP.md`** — click-by-click rebuild
+> guides: `sql\`, `pipeline\`, `app\`, `powerbi\`, `azure\`.
+
+## Prerequisites
+
+- **SQL Server** (Express or Developer) — instance `localhost\SQLEXPRESS`
+- **.NET 8 SDK** — https://dotnet.microsoft.com/download/dotnet/8.0
+- **Power BI Desktop** (optional, for the BI report) — `winget install Microsoft.PowerBI`
+- **Azure CLI + subscription** (optional, for the cloud deploy) — https://aka.ms/installazurecli
+
+## Run it (5 commands)
+
+```powershell
+cd pipeline
+
+# 1-3. Create source DB, warehouse, and transform proc (no sqlcmd needed)
+.\invoke-sqlfile.ps1 -File ..\sql\01-oltp-setup.sql
+.\invoke-sqlfile.ps1 -File ..\sql\02-warehouse-setup.sql
+.\invoke-sqlfile.ps1 -File ..\sql\03-transform-proc.sql
+
+# 4. Run the pipeline (land -> transform -> verify)
+.\run-pipeline.ps1
+
+# 5. Start the app -> open http://localhost:5002
+cd ..\app\TokoRetailApp
+dotnet run
+```
+
+> Prefer a GUI? Open the `.sql` files in SSMS / Azure Data Studio instead —
+> `invoke-sqlfile.ps1` just splits them on `GO` and runs each batch, like SSMS.
+
+## API endpoints
+
+| Endpoint | Returns | Consumed by |
+|---|---|---|
+| `GET /api/health` | liveness probe | monitoring |
+| `GET /api/sales/summary` | orders, revenue, units (KPI cards) | dashboard |
+| `GET /api/sales/monthly` | revenue per year-month (trend chart) | dashboard |
+| `GET /api/sales/top` | top 5 products by revenue | dashboard |
+| `GET /api/catalog` | customers + products (write-form dropdowns) | dashboard |
+
+**Writes (source-system demo — OLTP + the real pipeline):**
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/products/price` | Updates a product's unit price **in the OLTP source**. `sp_RefreshMart` re-prices every fact row of that product, so one UPDATE changes revenue across the whole mart. |
+| `POST /api/orders` | Inserts a new order (header + line item) **into the OLTP source** — exactly what a POS/checkout app would do. |
+| `POST /api/pipeline/run` | Runs the **real ELT pipeline** (same SQL as `pipeline\run-pipeline.ps1`): land OLTP→raw, `sp_RefreshMart`, return per-stage row counts. |
+
+The dashboard's **✍️ Write to Source** panel chains these: type a price or a
+new order → write hits OLTP → pipeline re-lands raw → stg → mart → KPI cards
+glow and every number updates for real. This is the whole architecture in one
+click: *change the source, watch the flow.* (Power BI sees the same change
+after its next refresh — Import mode.)
+
+The read endpoints touch **only `mart`** — analytics never queries OLTP or
+raw. The write endpoints above are the deliberate exception: they act as the
+source system's data-entry point.
+Power BI reads the same mart (see `powerbi/README.md`).
+
+## Going cloud (Azure + Data Factory + Power BI)
+
+1. `cd azure` → `.\deploy.ps1` (Azure CLI + a free-account subscription).
+2. Run `sql\01`–`03` + `sql\05` against the deployed Azure SQL (Azure Data
+   Studio / SSMS connection from the deploy outputs).
+3. Import `azure\adf\` into the Data Factory (order + details:
+   `azure\adf\README.md`), debug-run `pl_elt`.
+4. Point Power BI at the Azure SQL server (`powerbi\README.md` step 1).
+
+Same pipeline, same star schema, same numbers — only the orchestration
+changes from a PowerShell script to a scheduled ADF pipeline.
+
+## Design decisions (the interview answers)
+
+1. **ELT, not ETL** — land raw first, transform in SQL (`sp_RefreshMart`).
+   Raw is the source of truth; the pipeline is reprocessable and auditable.
+2. **Three layers** — `raw` (faithful copy + `_loaded_at`), `stg` (typed &
+   cleaned), `mart` (star schema). Each layer has one job.
+3. **Declared grain** — `fact_sales` is **one row per order line**; every
+   consumer aggregates *up* from that grain, never down.
+4. **Verification built in** — `04-verify.sql` reconciles mart revenue against
+   OLTP revenue and checks for orphan foreign keys. A pipeline that can't
+   prove its own correctness isn't done.
+5. **Config separated from code** — connection string lives in
+   `appsettings.json`; the app authenticates with the least privilege it
+   needs (read-only mart access in production).
+6. **One warehouse, many consumers** — the API and Power BI query the same
+   mart and must show identical numbers (60 / 67,948,000 / 453 on seed data).
+
+## Known simplifications (say these out loud in the interview)
+
+- Surrogate keys are the natural keys (fine at this scale; production would
+  use IDENTITY + SCD Type 2 — Ch. 13).
+- Single server, single user, trusted connection locally (production: Azure
+  SQL + managed identity + key vault — the Bicep already wires managed
+  identity for ADF).
+- No incremental loads — full truncate-refresh is fine for this data volume
+  (production: watermark on `_loaded_at`, Ch. 14).
+- ADF artifacts are import-ready but not deployed (no subscription yet);
+  `azure/deploy.ps1` closes that gap in one command.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `Cannot open database "TokoRetailDW"` | Run steps 1–2 first |
+| Dashboard shows "API error" | Check SQL Server is running; verify connection string in `appsettings.json` |
+| `dotnet` not found | Install .NET 8 SDK, restart the terminal |
+| `/api/sales/*` returns 500 "not supported on this platform" | `Microsoft.Data.SqlClient` 8.x ships no net8.0 assets — the csproj pins **5.2.2** for this reason |
+| Chart empty but KPIs fine | Browser console — usually a CDN (Chart.js) network block |
+| Power BI can't connect to `localhost\SQLEXPRESS` | Use **Server** = `localhost\SQLEXPRESS`, **Database** = `TokoRetailDW`, data mode **Import** |

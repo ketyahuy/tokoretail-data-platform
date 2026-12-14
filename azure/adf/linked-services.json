@@ -1,0 +1,42 @@
+[
+  {
+    "name": "ls_azure_sql_oltp",
+    "properties": {
+      "description": "OLTP source database (TokoRetail). Replace REPLACE_ME with the SQL admin password, or use managed identity in production.",
+      "parameters": {
+        "server": {
+          "type": "string"
+        }
+      },
+      "annotations": [],
+      "type": "AzureSqlDatabase",
+      "connectVia": {
+        "referenceName": "AutoResolveIntegrationRuntime",
+        "type": "IntegrationRuntimeReference"
+      },
+      "typeProperties": {
+        "connectionString": "Integrated Security=False;Persist Security Info=False;Initial Catalog=TokoRetail;Data Source=@{linkedService().server};User ID=sqladmin;Password=REPLACE_ME;Encrypt=True;TrustServerCertificate=True"
+      }
+    }
+  },
+  {
+    "name": "ls_azure_sql_dw",
+    "properties": {
+      "description": "Warehouse database (TokoRetailDW): raw / stg / mart + sp_RefreshMart.",
+      "parameters": {
+        "server": {
+          "type": "string"
+        }
+      },
+      "annotations": [],
+      "type": "AzureSqlDatabase",
+      "connectVia": {
+        "referenceName": "AutoResolveIntegrationRuntime",
+        "type": "IntegrationRuntimeReference"
+      },
+      "typeProperties": {
+        "connectionString": "Integrated Security=False;Persist Security Info=False;Initial Catalog=TokoRetailDW;Data Source=@{linkedService().server};User ID=sqladmin;Password=REPLACE_ME;Encrypt=True;TrustServerCertificate=True"
+      }
+    }
+  }
+]

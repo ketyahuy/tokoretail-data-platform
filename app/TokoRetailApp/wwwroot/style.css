@@ -1,0 +1,199 @@
+/* TokoRetail dashboard — plain CSS, no framework */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --accent: #38bdf8;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --ok: #4ade80;
+  --err: #f87171;
+}
+
+body {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  padding: 28px 32px 12px;
+}
+header h1 { font-size: 1.6rem; }
+.subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+
+main {
+  flex: 1;
+  padding: 16px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* KPI cards */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.card {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 4px solid var(--accent);
+}
+.card-label { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.card-value { font-size: 1.9rem; font-weight: 700; color: var(--accent); }
+
+/* "Value just updated" glow — replayed by app.js when a KPI number changes */
+@keyframes value-flash {
+  0%   { text-shadow: 0 0 14px var(--accent); color: #ffffff; }
+  100% { text-shadow: 0 0 0 transparent; color: var(--accent); }
+}
+.card-value.changed { animation: value-flash 1.1s ease-out; }
+
+/* Refresh toolbar */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 12px 20px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.toolbar .updated strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.toolbar label.auto { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.toolbar input[type="number"] {
+  width: 56px;
+  background: var(--bg);
+  border: 1px solid #334155;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 6px;
+  font-size: 0.85rem;
+}
+.toolbar button {
+  margin-left: auto;
+  background: var(--accent);
+  color: #0f172a;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.toolbar button:hover { filter: brightness(1.1); }
+.toolbar button:active { transform: scale(0.97); }
+
+/* Panels */
+.panel {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+.panel h2 { font-size: 1.05rem; margin-bottom: 14px; color: var(--text); }
+
+/* Table */
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px 12px; }
+th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em;
+     border-bottom: 1px solid #334155; }
+tbody tr { border-bottom: 1px solid #273449; }
+tbody tr:last-child { border-bottom: none; }
+td.loading { color: var(--muted); text-align: center; padding: 20px; }
+
+/* Source-system write panel */
+.write-note { color: var(--muted); font-size: 0.82rem; margin: 10px 0 16px; }
+.write-note code { color: var(--accent); font-size: 0.95em; }
+.write-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.write-box {
+  background: var(--bg);
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.write-box h3 { font-size: 0.9rem; color: var(--accent); }
+.write-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.write-box select,
+.write-box input[type="number"] {
+  background: var(--panel);
+  border: 1px solid #334155;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 8px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.write-box select:focus,
+.write-box input[type="number"]:focus { outline: none; border-color: var(--accent); }
+.write-box button {
+  background: var(--accent);
+  color: #0f172a;
+  border: none;
+  border-radius: 8px;
+  padding: 9px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  margin-top: 2px;
+}
+.write-box button:hover { filter: brightness(1.1); }
+.write-box button:active { transform: scale(0.98); }
+.write-box button:disabled { opacity: 0.5; cursor: wait; }
+.write-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+#pipe-btn {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#pipe-btn:hover { background: rgba(56, 189, 248, 0.12); }
+#pipe-btn:disabled { opacity: 0.5; cursor: wait; }
+.write-status { font-size: 0.82rem; color: var(--muted); }
+.write-status.running { color: var(--accent); }
+.write-status.ok { color: var(--ok); }
+.write-status.err { color: var(--err); }
+
+footer {
+  padding: 14px 32px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  border-top: 1px solid #1e293b;
+}
+#api-status.ok::before   { content: "● "; color: var(--ok); }
+#api-status.err::before  { content: "● "; color: var(--err); }

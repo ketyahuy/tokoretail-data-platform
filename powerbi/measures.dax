@@ -1,0 +1,57 @@
+// ============================================================================
+// measures.dax — Power BI measures for the TokoRetail star schema
+//
+// Paste each measure into Power BI Desktop (Modeling > New measure), or use
+// "Paste style" if you have Tabular Editor. Adjust table names if Power BI
+// imported them differently (e.g. with a schema prefix).
+//
+// Model assumed (from sql/02-warehouse-setup.sql):
+//   fact_sales  (order_line_id, order_id, date_key, customer_key,
+//                product_key, qty, unit_price, line_revenue)
+//   dim_date    (date_key, full_date, year, month, quarter, day_name)
+//   dim_customer(customer_key, customer_name, city, segment)
+//   dim_product (product_key, product_name, category, unit_price)
+// ============================================================================
+
+// ---------- Core KPIs (the three cards on the dashboard) ----------
+Total Revenue = SUM ( fact_sales[line_revenue] )
+
+Total Orders = DISTINCTCOUNT ( fact_sales[order_id] )
+
+Total Units = SUM ( fact_sales[qty] )
+
+// ---------- Derived KPIs ----------
+Average Order Value =
+DIVIDE ( [Total Revenue], [Total Orders] )
+
+Revenue per Unit =
+DIVIDE ( [Total Revenue], [Total Units] )
+
+Lines per Order =
+DIVIDE ( COUNTROWS ( fact_sales ), [Total Orders] )
+
+// ---------- Time intelligence ----------
+// Requires dim_date marked as a Date table (Table tools > Mark as date table,
+// column: full_date). Then these work out of the box:
+
+Revenue YTD =
+TOTALYTD ( [Total Revenue], 'dim_date'[full_date] )
+
+Revenue MTD =
+TOTALMTD ( [Total Revenue], 'dim_date'[full_date] )
+
+Revenue Last Month =
+CALCULATE ( [Total Revenue], DATEADD ( 'dim_date'[full_date], -1, MONTH ) )
+
+Revenue MoM % =
+VAR _prev = [Revenue Last Month]
+RETURN
+    DIVIDE ( [Total Revenue] - _prev, _prev )
+
+// ---------- Ranking (top-products visual helper) ----------
+Product Revenue Rank =
+RANKX ( ALL ( dim_product[product_name] ), [Total Revenue], , DESC )
+
+// ---------- What-if style helper: revenue share ----------
+Revenue Share % =
+DIVIDE ( [Total Revenue], CALCULATE ( [Total Revenue], ALLSELECTED () ) )

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokoRetail Sales Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Chart.js from CDN — no build step needed -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>🛍️ TokoRetail Sales Dashboard</h1>
+    <p class="subtitle">Live from the star-schema mart · refreshed by the ELT pipeline</p>
+  </header>
+
+  <main>
+    <!-- Refresh controls: timestamp + auto-refresh input + manual button -->
+    <section class="toolbar">
+      <span class="updated">Last updated: <strong id="last-updated">–</strong></span>
+      <label class="auto">
+        <input type="checkbox" id="auto-refresh" />
+        Auto-refresh every
+        <input type="number" id="refresh-interval" min="2" max="300" value="10" /> s
+      </label>
+      <button id="refresh-btn" type="button">&#8635; Refresh now</button>
+    </section>
+
+    <!-- KPI cards — filled by app.js from /api/sales/summary -->
+    <section class="cards">
+      <div class="card">
+        <span class="card-label">Orders</span>
+        <span class="card-value" id="kpi-orders">–</span>
+      </div>
+      <div class="card">
+        <span class="card-label">Revenue</span>
+        <span class="card-value" id="kpi-revenue">–</span>
+      </div>
+      <div class="card">
+        <span class="card-label">Units Sold</span>
+        <span class="card-value" id="kpi-units">–</span>
+      </div>
+    </section>
+
+    <!-- Trend chart — /api/sales/monthly -->
+    <section class="panel">
+      <h2>Revenue by Month</h2>
+      <canvas id="trendChart" height="90"></canvas>
+    </section>
+
+    <!-- Top products table — /api/sales/top -->
+    <section class="panel">
+      <h2>Top 5 Products by Revenue</h2>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Product</th><th>Revenue</th><th>Units</th></tr>
+        </thead>
+        <tbody id="top-products">
+          <tr><td colspan="4" class="loading">Loading…</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Source-system writes: these go to the OLTP database, then run the
+         REAL ELT pipeline (raw -> stg -> mart), so every consumer updates. -->
+    <section class="panel">
+      <h2>✍️ Write to Source (OLTP) — real updates, full data flow</h2>
+      <p class="write-note">
+        These inputs write to the <strong>source database</strong>, then run the
+        ELT pipeline (<code>OLTP → raw → stg → mart</code>). The KPI cards,
+        charts and table above update for real — and Power BI sees the same
+        change after its next refresh.
+      </p>
+      <div class="write-grid">
+        <div class="write-box">
+          <h3>Update product price</h3>
+          <label>Product
+            <select id="wp-product"></select>
+          </label>
+          <label>New unit price
+            <input type="number" id="wp-price" min="0" step="1000" />
+          </label>
+          <button id="wp-btn" type="button">Update price &amp; run pipeline</button>
+        </div>
+        <div class="write-box">
+          <h3>Add new order</h3>
+          <label>Customer
+            <select id="no-customer"></select>
+          </label>
+          <label>Product
+            <select id="no-product"></select>
+          </label>
+          <label>Quantity
+            <input type="number" id="no-qty" min="1" step="1" value="1" />
+          </label>
+          <button id="no-btn" type="button">Add order &amp; run pipeline</button>
+        </div>
+      </div>
+      <div class="write-actions">
+        <button id="pipe-btn" type="button">&#9654; Run pipeline only</button>
+        <span id="write-status" class="write-status"></span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>TokoRetail interview project · .NET 8 + Dapper + SQL Server · <span id="api-status">checking API…</span></p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
