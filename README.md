@@ -49,6 +49,8 @@ Data Factory** version of the same pipeline.
 | `sql/05-adf-support.sql` | `raw.sp_ResetRaw` — idempotent reload helper for ADF | Ch. 20 §5 |
 | `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify | Ch. 20 §5 |
 | `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
+| `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
+| `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
 | `app/TokoRetailApp/` | ASP.NET Core Minimal API + Dapper + dashboard | Ch. 21, Ch. 16–18 |
 | `powerbi/tokoretail-sales.pbix` | **Built Power BI report** (KPI card, trend line, top-products bar) — verified 60 / 67,948,000 / 453 | Ch. 08–09 |
 | `powerbi/` | Build guide + `measures.dax` (connects to the mart) | Ch. 08–09 |
@@ -88,6 +90,28 @@ dotnet run
 
 > Prefer a GUI? Open the `.sql` files in SSMS / Azure Data Studio instead —
 > `invoke-sqlfile.ps1` just splits them on `GO` and runs each batch, like SSMS.
+
+## Environments: dev & UAT
+
+Real-team pattern: **dev** is where changes are built and tested; **UAT** is a
+frozen acceptance copy nobody develops in. Promotion = backup dev → restore as
+UAT → verify:
+
+```powershell
+cd pipeline
+.\promote-to-uat.ps1
+```
+
+Run the app against each environment (full flow: `docs/ENVIRONMENTS.md`):
+
+```powershell
+cd app\TokoRetailApp
+dotnet run --no-launch-profile --urls http://localhost:5002   # DEV (default)
+$env:ASPNETCORE_ENVIRONMENT = 'UAT'                           # UAT
+dotnet run --no-launch-profile --urls http://localhost:5003
+```
+
+`GET /api/health` reports which environment and OLTP database the app uses.
 
 ## API endpoints
 
@@ -169,3 +193,4 @@ changes from a PowerShell script to a scheduled ADF pipeline.
 | `/api/sales/*` returns 500 "not supported on this platform" | `Microsoft.Data.SqlClient` 8.x ships no net8.0 assets — the csproj pins **5.2.2** for this reason |
 | Chart empty but KPIs fine | Browser console — usually a CDN (Chart.js) network block |
 | Power BI can't connect to `localhost\SQLEXPRESS` | Use **Server** = `localhost\SQLEXPRESS`, **Database** = `TokoRetailDW`, data mode **Import** |
+| Every connection fails (error 26 / 40 / timeout) but the service shows *Running* | The engine hung inside the service — restart it from an **admin** PowerShell: `Restart-Service 'MSSQL$SQLEXPRESS' -Force` |

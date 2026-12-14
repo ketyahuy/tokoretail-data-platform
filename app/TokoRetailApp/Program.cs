@@ -8,14 +8,23 @@ var app = builder.Build();
 var connString = builder.Configuration.GetConnectionString("TokoRetail")
     ?? throw new InvalidOperationException("Connection string 'TokoRetail' not found.");
 
+// Environment-aware database names (dev vs UAT — see docs\ENVIRONMENTS.md).
+// The warehouse name lives in the connection string; the OLTP name is a
+// separate key because the app writes cross-database. Database names cannot
+// be passed as SQL parameters, so validate strictly, then interpolate.
+var oltpDb = builder.Configuration["Pipeline:OltpDatabase"] ?? "TokoRetail";
+if (!System.Text.RegularExpressions.Regex.IsMatch(oltpDb, "^[A-Za-z0-9_]+$"))
+    throw new InvalidOperationException("Pipeline:OltpDatabase contains invalid characters.");
+
 // Health check — handy for demos and monitoring
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
+app.MapGet("/api/health", () => Results.Ok(new
+    { status = "ok", time = DateTime.UtcNow, environment = app.Environment.EnvironmentName, oltpDatabase = oltpDb }));
 
 // Endpoint 1: sales summary (KPI cards) — reads the MART (star schema, Ch. 20)
 app.MapGet("/api/sales/summary", async () =>
 {
     await using var conn = new SqlConnection(connString);
-    const string sql = @"
+    var sql = $@"
         SELECT COUNT(DISTINCT order_id)       AS Orders,
                ISNULL(SUM(line_revenue), 0)   AS Revenue,
                ISNULL(SUM(qty), 0)            AS Units
@@ -28,7 +37,7 @@ app.MapGet("/api/sales/summary", async () =>
 app.MapGet("/api/sales/monthly", async () =>
 {
     await using var conn = new SqlConnection(connString);
-    const string sql = @"
+    var sql = $@"
         SELECT d.year, d.month, SUM(fs.line_revenue) AS Revenue
         FROM mart.fact_sales fs
         JOIN mart.dim_date d ON d.date_key = fs.date_key
@@ -42,7 +51,7 @@ app.MapGet("/api/sales/monthly", async () =>
 app.MapGet("/api/sales/top", async () =>
 {
     await using var conn = new SqlConnection(connString);
-    const string sql = @"
+    var sql = $@"
         SELECT TOP 5 p.product_name  AS Product,
                SUM(fs.line_revenue)  AS Revenue,
                SUM(fs.qty)           AS Units
@@ -87,8 +96,8 @@ app.MapPost("/api/products/price", async (PriceUpdateRequest req) =>
     await using var conn = new SqlConnection(connString);
     try
     {
-        const string sql = @"
-            UPDATE [TokoRetail].dbo.products
+        var sql = $@"
+            UPDATE [{oltpDb}].dbo.products
                SET unit_price = @UnitPrice
              WHERE product_id = @ProductId;
             SELECT @@ROWCOUNT;";
@@ -114,13 +123,13 @@ app.MapPost("/api/orders", async (NewOrderRequest req) =>
     await using var conn = new SqlConnection(connString);
     try
     {
-        const string sql = @"
+        var sql = $@"
             DECLARE @orderId INT, @itemId INT;
-            INSERT INTO [TokoRetail].dbo.orders (customer_id, order_date, status)
+            INSERT INTO [{oltpDb}].dbo.orders (customer_id, order_date, status)
             VALUES (@CustomerId, CAST(GETDATE() AS DATE), 'completed');
             SET @orderId = SCOPE_IDENTITY();
 
-            INSERT INTO [TokoRetail].dbo.order_items (order_id, product_id, qty)
+            INSERT INTO [{oltpDb}].dbo.order_items (order_id, product_id, qty)
             VALUES (@orderId, @ProductId, @Qty);
             SET @itemId = SCOPE_IDENTITY();
 
@@ -147,23 +156,23 @@ app.MapPost("/api/orders", async (NewOrderRequest req) =>
 app.MapPost("/api/pipeline/run", async () =>
 {
     await using var conn = new SqlConnection(connString);
-    const string sql = @"
+    var sql = $@"
         BEGIN TRANSACTION;
         TRUNCATE TABLE raw.customers;
         INSERT INTO raw.customers (customer_id, name, city, email, signup_date, segment)
-        SELECT customer_id, name, city, email, signup_date, segment FROM [TokoRetail].dbo.customers;
+        SELECT customer_id, name, city, email, signup_date, segment FROM [{oltpDb}].dbo.customers;
 
         TRUNCATE TABLE raw.products;
         INSERT INTO raw.products (product_id, name, category, unit_price)
-        SELECT product_id, name, category, unit_price FROM [TokoRetail].dbo.products;
+        SELECT product_id, name, category, unit_price FROM [{oltpDb}].dbo.products;
 
         TRUNCATE TABLE raw.orders;
         INSERT INTO raw.orders (order_id, customer_id, order_date, status)
-        SELECT order_id, customer_id, order_date, status FROM [TokoRetail].dbo.orders;
+        SELECT order_id, customer_id, order_date, status FROM [{oltpDb}].dbo.orders;
 
         TRUNCATE TABLE raw.order_items;
         INSERT INTO raw.order_items (order_item_id, order_id, product_id, qty)
-        SELECT order_item_id, order_id, product_id, qty FROM [TokoRetail].dbo.order_items;
+        SELECT order_item_id, order_id, product_id, qty FROM [{oltpDb}].dbo.order_items;
         COMMIT TRANSACTION;
 
         EXEC mart.sp_RefreshMart;
