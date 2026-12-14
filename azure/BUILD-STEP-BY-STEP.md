@@ -119,8 +119,8 @@ sp_refresh_mart` — the exact twin of `pipeline\run-pipeline.ps1`.
 ## 6. (Optional) Point the app and Power BI at Azure
 
 - **App:** edit `app\TokoRetailApp\appsettings.json` — server = your SQL FQDN,
-  and switch to SQL auth (`User ID=sqladmin;Password=...`) or a managed
-  identity. Enforce TLS (default on Azure SQL).
+  and switch to SQL auth (`User ID=sqladmin;Password=<your-password>`) or a
+  managed identity. Enforce TLS (default on Azure SQL).
 - **Power BI:** same server in the SQL Server connector
   (see `..\powerbi\README.md`).
 

@@ -24,11 +24,19 @@
 param(
     [string]$Server = "localhost\SQLEXPRESS",
     [string]$OltpDb = "TokoRetail",
-    [string]$WhDb   = "TokoRetailDW"
+    [string]$WhDb   = "TokoRetailDW",
+    # Optional SQL authentication (default empty = Windows auth, as always).
+    # CI uses these: the SQL Server container only accepts a SQL login.
+    [string]$SqlUser = "",
+    [string]$SqlPassword = ""
 )
 
 $ErrorActionPreference = "Stop"
-$connStr = "Server=$Server;Database=$WhDb;Trusted_Connection=True;TrustServerCertificate=True;"
+if ($SqlUser) {
+    $connStr = "Server=$Server;Database=$WhDb;User ID=$SqlUser;Password=$SqlPassword;TrustServerCertificate=True;"
+} else {
+    $connStr = "Server=$Server;Database=$WhDb;Trusted_Connection=True;TrustServerCertificate=True;"
+}
 $envName = if ($WhDb -like "*_UAT") { "UAT" } else { "DEV" }
 
 function Invoke-Batch([string]$Sql) {

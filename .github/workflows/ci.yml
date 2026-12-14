@@ -1,0 +1,133 @@
+# ============================================================================
+#  TokoRetail Data Platform - CI pipeline (Phase 6)
+# ============================================================================
+#  WHAT: every push / pull request runs three gates, cheap-first:
+#
+#    1. secret-scan   - no secrets may enter the repo (check-secrets.ps1)
+#    2. sql-pipeline  - a real SQL Server container: setup scripts ->
+#                       ELT pipeline -> 11-check quality gate (exit 0 = PASS)
+#    3. app-build     - the .NET app must compile (dotnet build, Release)
+#
+#  WHY this order: the same rule as the local platform - a change is only
+#  "ready to promote" when the data passes the gate. Locally that is
+#  pipeline\test-all.ps1; here it is automated on every commit, against a
+#  throwaway database nobody can break.
+#
+#  The SQL container is EPHEMERAL: it exists only for this job and dies
+#  with it. The SA password below is a throwaway for that container only
+#  (whitelisted in check-secrets.ps1). Real environments never look like
+#  this - see docs\SECURITY.md, docs\AZURE-PRODUCTION.md and ADR-0008.
+# ============================================================================
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CI_SA_PASSWORD: "Ci_0nly_P@ssw0rd!"   # throwaway password, ephemeral container only
+
+jobs:
+  # ---------------------------------------------------------------- gate 1
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan tracked + untracked files for secrets
+        shell: pwsh
+        run: |
+          ./pipeline/check-secrets.ps1
+          # A called script's `exit` does not end the step by itself -
+          # propagate it, or a FAIL (exit 1) would silently pass.
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # ---------------------------------------------------------------- gate 2
+  sql-pipeline:
+    name: SQL setup + ELT + quality gate
+    needs: secret-scan
+    # Linux runner + the mssql service container below. The pipeline scripts
+    # use System.Data.SqlClient, which PowerShell 7 bundles and which works
+    # for SQL authentication on Linux - all CI ever uses. (The app-build job
+    # stays on Windows to match the local dev machine exactly.)
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: "Developer"
+          MSSQL_SA_PASSWORD: "Ci_0nly_P@ssw0rd!"
+        ports:
+          - 1433:1433
+        # No health-cmd on purpose: the sqlcmd path inside the mssql image
+        # changed across versions (/opt/mssql-tools vs /opt/mssql-tools18),
+        # and a wrong path would fail the whole job. The "Wait for SQL
+        # Server" step below polls until the engine accepts connections -
+        # that works on every image version.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for SQL Server
+        shell: pwsh
+        run: |
+          $deadline = (Get-Date).AddMinutes(4)
+          $connStr = "Server=localhost,1433;Database=master;User ID=sa;Password=$env:CI_SA_PASSWORD;TrustServerCertificate=True;Connect Timeout=5"
+          do {
+            try {
+              $c = New-Object System.Data.SqlClient.SqlConnection($connStr)
+              $c.Open(); $c.Close()
+              Write-Host "SQL Server is up."
+              exit 0
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          } while ((Get-Date) -lt $deadline)
+          throw "SQL Server did not become ready within 4 minutes."
+
+      # NOTE: -File uses ../sql/ because invoke-sqlfile.ps1 resolves a
+      # relative path against its own folder (pipeline\), not the cwd.
+      - name: Create OLTP database (01)
+        shell: pwsh
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/01-oltp-setup.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+
+      - name: Create data warehouse (02)
+        shell: pwsh
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/02-warehouse-setup.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+
+      - name: Create audit table (08)
+        shell: pwsh
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/08-ops-audit.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+
+      - name: Run the ELT pipeline
+        shell: pwsh
+        run: ./pipeline/run-pipeline.ps1 -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+
+      - name: Quality gate - 11 checks, exit 0 = PASS
+        shell: pwsh
+        run: |
+          ./pipeline/test-all.ps1 -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD -SkipAppCheck
+          # Same rule as the secret scan: propagate the gate's exit code,
+          # or a FAIL would silently pass. Exit 0 = PASS = safe to promote.
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # ---------------------------------------------------------------- gate 3
+  app-build:
+    name: .NET app build
+    needs: secret-scan
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build (Release)
+        working-directory: app/TokoRetailApp
+        run: dotnet build -c Release --no-incremental

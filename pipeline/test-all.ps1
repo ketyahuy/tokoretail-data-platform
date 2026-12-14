@@ -26,11 +26,19 @@ param(
     [string]$WhDb   = "TokoRetailDW",
     [string]$OltpDb = "TokoRetail",
     [string]$AppUrl = "http://localhost:5002",
+    # Optional SQL authentication (default empty = Windows auth, as always).
+    # CI uses these: the SQL Server container only accepts a SQL login.
+    [string]$SqlUser = "",
+    [string]$SqlPassword = "",
     [switch]$SkipAppCheck
 )
 
 $ErrorActionPreference = "Stop"
 $envName = if ($WhDb -like "*_UAT") { "UAT" } else { "DEV" }
+
+# Auth splat: empty by default (Windows auth); CI passes -SqlUser/-SqlPassword.
+$authArgs = @{}
+if ($SqlUser) { $authArgs.SqlUser = $SqlUser; $authArgs.SqlPassword = $SqlPassword }
 
 # Make a temp copy of a SQL file with database names substituted, so the
 # same script can gate DEV or UAT without editing the checked-in file.
@@ -47,17 +55,20 @@ Write-Host "=== TOKORETAIL QUALITY GATE ($envName) ===" -ForegroundColor Cyan
 Write-Host "Warehouse: $WhDb  |  Source: $OltpDb  |  Server: $Server`n"
 
 $invoke = Join-Path $PSScriptRoot "invoke-sqlfile.ps1"
+# Cross-platform path to the sql folder: Join-Path + a plain "sql" segment
+# works on Windows AND Linux (CI runs this same gate in a container).
+$sqlDir = Join-Path (Split-Path $PSScriptRoot -Parent) "sql"
 $gate = 0   # 0 = PASS, 1 = FAIL
 
 # ---- Step 1: the quality tests (09) - THIS is the gate ----
 Write-Host "--- 09-quality-tests.sql (the gate) ---"
-$qualitySql = Join-Path $PSScriptRoot "..\sql\09-quality-tests.sql"
+$qualitySql = Join-Path $sqlDir "09-quality-tests.sql"
 $qualityCopy = New-AdaptedCopy $qualitySql @{
     "USE [TokoRetailDW];" = "USE [$WhDb];"
     "= N'TokoRetail';"    = "= N'$OltpDb';"
 }
 try {
-    $tables = @(& $invoke -File $qualityCopy -Server $Server -AsTable)
+    $tables = @(& $invoke -File $qualityCopy -Server $Server @authArgs -AsTable)
 
     $report = $null; $verdict = $null
     foreach ($t in $tables) {
@@ -89,13 +100,13 @@ try {
 
 # ---- Step 2: 04-verify.sql - informational, for humans ----
 Write-Host "`n--- 04-verify.sql (informational) ---"
-$verifySql = Join-Path $PSScriptRoot "..\sql\04-verify.sql"
+$verifySql = Join-Path $sqlDir "04-verify.sql"
 $verifyCopy = New-AdaptedCopy $verifySql @{
     "USE TokoRetailDW;" = "USE $WhDb;"
     "TokoRetail.dbo."   = "$OltpDb.dbo."
 }
 try {
-    & $invoke -File $verifyCopy -Server $Server
+    & $invoke -File $verifyCopy -Server $Server @authArgs
 } catch {
     Write-Host "04-verify.sql failed: $($_.Exception.Message)" -ForegroundColor Yellow
 } finally {

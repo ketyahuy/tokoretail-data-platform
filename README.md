@@ -38,12 +38,14 @@ Data Factory** version of the same pipeline.
 | **Microsoft Power BI** | `powerbi/` — **built & verified `tokoretail-sales.pbix`** (KPI card + trend + top-products, same mart as the API) + DAX measures + build guide |
 | **Programming (.NET)** | `app/TokoRetailApp/` — Minimal API + Dapper + vanilla JS dashboard + **source-system write demo** (type a price/order → OLTP → pipeline → whole flow updates) |
 | **Data quality & monitoring** | `sql/09-quality-tests.sql` (11-check gate) + `pipeline/test-all.ps1` (exit-code gate) + `ops.pipeline_runs` audit + dashboard Pipeline Monitor |
+| **Version control & CI/CD** | Git repo with per-phase commits + `.github/workflows/ci.yml` — 3 gates on every push: secret scan → ELT + 11-check quality gate on a throwaway SQL container → app build |
 | **Operations & documentation** | `docs/RUNBOOK.md` (incident response) + `docs/DATA-DICTIONARY.md` + `docs/decisions/` (8 ADRs) + `backup-db.ps1` / `restore-db.ps1` |
 
 ## What's inside
 
 | Path | What it is | Guide chapter |
 |---|---|---|
+| `.github/workflows/ci.yml` | CI: 3 gates on every push — secret scan → SQL setup + ELT + 11-check quality gate (throwaway container) → app build | — |
 | `sql/01-oltp-setup.sql` | Source system: 4 tables + sample data | Ch. 02 |
 | `sql/02-warehouse-setup.sql` | Warehouse: `raw` / `stg` / `mart` schemas, star DDL | Ch. 20 §3–4 |
 | `sql/03-transform-proc.sql` | `mart.sp_RefreshMart` — the whole "T" of ELT | Ch. 20 §5 |
@@ -56,6 +58,7 @@ Data Factory** version of the same pipeline.
 | `pipeline/run-pipeline.ps1` | Orchestrates land → transform → verify (every run audited) | Ch. 20 §5 |
 | `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
 | `pipeline/test-all.ps1` | Quality-gate runner: 11 checks, exit 0 = PASS / 1 = FAIL | — |
+| `pipeline/check-secrets.ps1` | Secret scanner: blocks secret-looking strings from entering git (exit 0 = clean) | — |
 | `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
 | `pipeline/backup-db.ps1` | Safety backup of any database (CHECKSUM, keeps 5 newest) | — |
 | `pipeline/restore-db.ps1` | Restore from a `.bak` (shows backup date, asks YES first) | — |
@@ -64,6 +67,7 @@ Data Factory** version of the same pipeline.
 | `docs/RUNBOOK.md` | Operations: start/stop, monitoring, incident response, backup/restore | — |
 | `docs/DATA-DICTIONARY.md` | Every table + column, grain, keys, cross-database key map | — |
 | `docs/decisions/` | ADRs — the 8 architecture decisions with context & consequences | — |
+| `docs/AZURE-PRODUCTION.md` | Production-readiness checklist — what changes when a real subscription exists | — |
 | `app/TokoRetailApp/` | ASP.NET Core Minimal API + Dapper + dashboard | Ch. 21, Ch. 16–18 |
 | `powerbi/tokoretail-sales.pbix` | **Built Power BI report** (KPI card, trend line, top-products bar) — verified 60 / 67,948,000 / 453 | Ch. 08–09 |
 | `powerbi/` | Build guide + `measures.dax` (connects to the mart) | Ch. 08–09 |
@@ -141,7 +145,8 @@ Three rules (full model: `docs/SECURITY.md`):
 2. **Writes go through stored procedures only** (`sql/06-write-procs.sql`) —
    validation lives in the database; the API is a thin door.
 3. **Secrets never in git** — config layers end in environment variables;
-   Azure artifacts use placeholders / Key Vault / managed identity.
+   Azure artifacts use placeholders / Key Vault / managed identity. CI
+   enforces this on every push (`pipeline/check-secrets.ps1`).
 
 ## Quality gate & monitoring
 
@@ -156,6 +161,10 @@ Three rules (full model: `docs/SECURITY.md`):
 - **Monitor** — the dashboard's **🩺 Pipeline Monitor** panel shows the last
   5 runs (status badges, counts, revenue); `GET /api/health` and
   `GET /api/pipeline/status` expose the same table.
+- **CI** — `.github/workflows/ci.yml` runs the same gates on every push:
+  secret scan → full ELT + 11-check quality gate against a throwaway SQL
+  Server container → app build. A failed gate blocks the merge; a green
+  gate is the same "safe to promote" signal as locally.
 
 ## Operations
 

@@ -111,8 +111,10 @@ duplicate order lines, value sanity, mart not empty), prints the full
 PASS/FAIL report, then checks the app's `/api/health` (soft — the dashboard
 may simply be off).
 
-**Exit code 0 = PASS, 1 = FAIL.** In a real platform this exit code is what
-CI/CD and promotion scripts check — *no green gate, no promotion*.
+**Exit code 0 = PASS, 1 = FAIL.** This exit code is what CI/CD and promotion
+scripts check — *no green gate, no promotion*. It is not theoretical:
+`.github\workflows\ci.yml` runs this same gate on every push, against a
+throwaway SQL Server container (section 8 explains the other CI gate).
 
 UAT: `.\test-all.ps1 -WhDb TokoRetailDW_UAT -OltpDb TokoRetail_UAT`
 (database names are substituted into temp copies; the checked-in SQL files
@@ -181,6 +183,34 @@ matches the restored source. (Full incident playbook: `..\docs\RUNBOOK.md`.)
 
 ---
 
+## 8. Secret scan — keep secrets out of git
+
+Git is forever: once a password is committed, treat it as leaked. This
+scanner is the machine check that stops that — and it is **CI gate 1**
+(`.github\workflows\ci.yml`), running on every push before anything else:
+
+```powershell
+.\check-secrets.ps1
+```
+
+What it does: scans every file that could end up in a commit (git-tracked +
+untracked; gitignored files like `backups\` are skipped) for secret-looking
+patterns — connection-string passwords, storage account keys / SAS tokens,
+GitHub / AWS / OpenAI key formats, private-key blocks.
+
+**Exit code 0 = CLEAN, 1 = findings** (file:line + masked value for each).
+Exactly like the quality gate, CI propagates that exit code — a finding
+fails the build.
+
+Documented placeholders are whitelisted (`REPLACE_ME`, the local login in
+`..\sql\07-security.sql`, the throwaway CI container password). The
+whitelist lives at the top of the script — extending it is a deliberate,
+reviewable change; never weaken the patterns themselves.
+
+**Local habit:** run it before every commit.
+
+---
+
 ## Troubleshooting
 
 | Problem | Fix |
@@ -191,3 +221,4 @@ matches the restored source. (Full incident playbook: `..\docs\RUNBOOK.md`.)
 | PowerShell blocks the script | `powershell -NoProfile -ExecutionPolicy Bypass -File .\run-pipeline.ps1`. |
 | *Audit: SKIPPED* warning | Run `..\sql\08-ops-audit.sql` once to create the audit table; the pipeline works without it, but nothing is recorded. |
 | Numbers look stale | You changed data but did not re-run — run the pipeline again (or use the app, which does it for you). |
+| Secret scan flags a line that is safe | If it is a documented placeholder, add it to `$allowedExact` in `check-secrets.ps1` (a reviewable change) — do not weaken the patterns. |

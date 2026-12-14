@@ -11,6 +11,10 @@
 param(
     [Parameter(Mandatory = $true)][string]$File,
     [string]$Server = "localhost\SQLEXPRESS",
+    # Optional SQL authentication (default empty = Windows auth, as always).
+    # CI uses these: the SQL Server container only accepts a SQL login.
+    [string]$SqlUser = "",
+    [string]$SqlPassword = "",
     # -AsTable: emit result DataTables to the pipeline instead of printing
     # them (used by test-all.ps1 to parse PASS/FAIL rows programmatically)
     [switch]$AsTable
@@ -19,7 +23,11 @@ param(
 $ErrorActionPreference = "Stop"
 $path = if ([System.IO.Path]::IsPathRooted($File)) { $File } else { Join-Path $PSScriptRoot $File }
 $sqlText = Get-Content -Raw -Encoding UTF8 $path
-$connStr = "Server=$Server;Database=master;Trusted_Connection=True;TrustServerCertificate=True;"
+if ($SqlUser) {
+    $connStr = "Server=$Server;Database=master;User ID=$SqlUser;Password=$SqlPassword;TrustServerCertificate=True;"
+} else {
+    $connStr = "Server=$Server;Database=master;Trusted_Connection=True;TrustServerCertificate=True;"
+}
 
 # Split into batches on lines that are exactly GO (SSMS semantics)
 $batches = [regex]::Split($sqlText, '(?im)^\s*GO\s*$') | Where-Object { $_.Trim() }
