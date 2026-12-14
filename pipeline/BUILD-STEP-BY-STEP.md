@@ -157,6 +157,30 @@ EXEC mart.sp_RefreshMart;
 
 ---
 
+## 7. Safety net: backup & restore
+
+Before risky changes (schema edits, data experiments), take a snapshot:
+
+```powershell
+.\backup-db.ps1 -Database TokoRetail
+.\backup-db.ps1 -Database TokoRetailDW
+```
+
+What it does: `BACKUP DATABASE ... WITH INIT, CHECKSUM` into `..\backups\`
+(gitignored), keeping the **5 newest** backups per database.
+
+To go back to a snapshot:
+
+```powershell
+.\restore-db.ps1 -Database TokoRetail
+```
+
+It shows the backup's timestamp first and asks you to type **YES** — read
+the date, then confirm. After restoring, re-run the pipeline so the mart
+matches the restored source. (Full incident playbook: `..\docs\RUNBOOK.md`.)
+
+---
+
 ## Troubleshooting
 
 | Problem | Fix |

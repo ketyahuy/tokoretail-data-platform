@@ -38,6 +38,7 @@ Data Factory** version of the same pipeline.
 | **Microsoft Power BI** | `powerbi/` — **built & verified `tokoretail-sales.pbix`** (KPI card + trend + top-products, same mart as the API) + DAX measures + build guide |
 | **Programming (.NET)** | `app/TokoRetailApp/` — Minimal API + Dapper + vanilla JS dashboard + **source-system write demo** (type a price/order → OLTP → pipeline → whole flow updates) |
 | **Data quality & monitoring** | `sql/09-quality-tests.sql` (11-check gate) + `pipeline/test-all.ps1` (exit-code gate) + `ops.pipeline_runs` audit + dashboard Pipeline Monitor |
+| **Operations & documentation** | `docs/RUNBOOK.md` (incident response) + `docs/DATA-DICTIONARY.md` + `docs/decisions/` (8 ADRs) + `backup-db.ps1` / `restore-db.ps1` |
 
 ## What's inside
 
@@ -56,8 +57,13 @@ Data Factory** version of the same pipeline.
 | `pipeline/invoke-sqlfile.ps1` | Runs `.sql` files without sqlcmd (splits on GO, prints results) | — |
 | `pipeline/test-all.ps1` | Quality-gate runner: 11 checks, exit 0 = PASS / 1 = FAIL | — |
 | `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
+| `pipeline/backup-db.ps1` | Safety backup of any database (CHECKSUM, keeps 5 newest) | — |
+| `pipeline/restore-db.ps1` | Restore from a `.bak` (shows backup date, asks YES first) | — |
 | `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
 | `docs/SECURITY.md` | Security model: least privilege, write procs, secrets handling | — |
+| `docs/RUNBOOK.md` | Operations: start/stop, monitoring, incident response, backup/restore | — |
+| `docs/DATA-DICTIONARY.md` | Every table + column, grain, keys, cross-database key map | — |
+| `docs/decisions/` | ADRs — the 8 architecture decisions with context & consequences | — |
 | `app/TokoRetailApp/` | ASP.NET Core Minimal API + Dapper + dashboard | Ch. 21, Ch. 16–18 |
 | `powerbi/tokoretail-sales.pbix` | **Built Power BI report** (KPI card, trend line, top-products bar) — verified 60 / 67,948,000 / 453 | Ch. 08–09 |
 | `powerbi/` | Build guide + `measures.dax` (connects to the mart) | Ch. 08–09 |
@@ -150,6 +156,28 @@ Three rules (full model: `docs/SECURITY.md`):
 - **Monitor** — the dashboard's **🩺 Pipeline Monitor** panel shows the last
   5 runs (status badges, counts, revenue); `GET /api/health` and
   `GET /api/pipeline/status` expose the same table.
+
+## Operations
+
+- **Runbook** — `docs/RUNBOOK.md`: morning routine, daily commands, what
+  "healthy" looks like (60 / 67,948,000 / 453), incident response for every
+  failure mode, scheduled-run pattern.
+- **Data dictionary** — `docs/DATA-DICTIONARY.md`: every table and column,
+  the declared grain, the cross-database key map.
+- **ADRs** — `docs/decisions/`: the 8 architecture decisions (ELT, star
+  schema, truncate-load, dev/UAT, write procs, quality gate, audit, config
+  layers) with context and consequences — the interview answers, written
+  down.
+- **Backup & restore** — safety net for data (git is the safety net for
+  code):
+
+  ```powershell
+  cd pipeline
+  .\backup-db.ps1 -Database TokoRetail     # CHECKSUM-verified, keeps 5 newest
+  .\restore-db.ps1 -Database TokoRetail    # shows backup date, asks YES first
+  ```
+
+  Files land in `backups\` (gitignored).
 
 ## API endpoints
 
