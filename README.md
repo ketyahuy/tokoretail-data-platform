@@ -64,6 +64,7 @@ Data Factory** version of the same pipeline.
 | `pipeline/promote-to-uat.ps1` | Promotes dev → UAT: backup → restore → verify, logs every promotion | — |
 | `pipeline/backup-db.ps1` | Safety backup of any database (CHECKSUM, keeps 5 newest) | — |
 | `pipeline/restore-db.ps1` | Restore from a `.bak` (shows backup date, asks YES first) | — |
+| `docs/FROM-ZERO.md` | **The operational manual:** tools + exact versions, install-from-zero, full startup sequence with expected results, integration map, complete usage reference | all |
 | `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
 | `docs/SECURITY.md` | Security model: least privilege, write procs, secrets handling | — |
 | `docs/RUNBOOK.md` | Operations: start/stop, monitoring, incident response, backup/restore | — |
@@ -86,31 +87,36 @@ Data Factory** version of the same pipeline.
 
 ## Prerequisites
 
+> **New to this project? Start with [`docs/FROM-ZERO.md`](docs/FROM-ZERO.md)** —
+> tools with exact versions, install commands, the full startup sequence with
+> expected results, and how every piece integrates.
+
 - **SQL Server** (Express or Developer) — instance `localhost\SQLEXPRESS`
 - **.NET 8 SDK** — https://dotnet.microsoft.com/download/dotnet/8.0
 - **Power BI Desktop** (optional, for the BI report) — `winget install Microsoft.PowerBI`
 - **Azure CLI + subscription** (optional, for the cloud deploy) — https://aka.ms/installazurecli
 
-## Run it (7 commands)
+## Run it (8 commands)
 
 ```powershell
 cd pipeline
 
-# 1-3. Create source DB, warehouse, and transform proc (no sqlcmd needed)
+# 1-4. Create source DB, warehouse, transform proc, and write procs (no sqlcmd needed)
 .\invoke-sqlfile.ps1 -File ..\sql\01-oltp-setup.sql
 .\invoke-sqlfile.ps1 -File ..\sql\02-warehouse-setup.sql
 .\invoke-sqlfile.ps1 -File ..\sql\03-transform-proc.sql
+.\invoke-sqlfile.ps1 -File ..\sql\06-write-procs.sql
 
-# 4. Create the pipeline audit table (one-time; monitoring reads it)
+# 5. Create the pipeline audit table (one-time; monitoring reads it)
 .\invoke-sqlfile.ps1 -File ..\sql\08-ops-audit.sql
 
-# 5. Run the pipeline (audit -> land -> transform -> verify)
+# 6. Run the pipeline (audit -> land -> transform -> verify)
 .\run-pipeline.ps1
 
-# 6. Gate it: 11 quality checks, exit 0 = PASS
+# 7. Gate it: 11 quality checks, exit 0 = PASS
 .\test-all.ps1
 
-# 7. Start the app -> open http://localhost:5002
+# 8. Start the app -> open http://localhost:5002
 cd ..\app\TokoRetailApp
 dotnet run
 ```
