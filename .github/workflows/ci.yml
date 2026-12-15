@@ -100,6 +100,10 @@ jobs:
         shell: pwsh
         run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/02-warehouse-setup.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
 
+      - name: Create transform procedure (03)
+        shell: pwsh
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/03-transform-proc.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+
       - name: Create audit table (08)
         shell: pwsh
         run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/08-ops-audit.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
