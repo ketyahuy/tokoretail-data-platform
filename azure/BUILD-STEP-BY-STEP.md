@@ -24,6 +24,32 @@ What `main.bicep` creates in one deployment:
 Cost note: DTU Basic + small storage is a **few USD/month**. Delete everything
 when done (step 7).
 
+### No Azure account yet? Create the free one (about 10 minutes)
+
+One-time setup — do this before step 1:
+
+1. Open **https://azure.microsoft.com/free/** → **Start free**
+   (or *"Continue with your Microsoft account"*).
+2. **Sign in** with a Microsoft account (Outlook / Hotmail / Live) — or
+   create one on the spot.
+3. **Phone verification** — you'll get an SMS code.
+4. **Identity verification** — a credit/debit card (Visa/Mastercard). This
+   only proves you are a real person: you are **not charged** for free-tier
+   use. What you get:
+   - **$200 credit** to spend in the first 30 days
+   - **12 months** of popular free services
+   - This deployment (2× DTU Basic + small storage + ADF) costs a few
+     USD/month — well inside the credit.
+5. Fill in your profile (country, individual/company) → **Sign up**.
+6. You land in the portal (https://portal.azure.com) with a **Pay-As-You-Go**
+   subscription — that is normal and correct; the credits apply automatically.
+
+**While you are in the portal, set a budget alert** (the single most
+important production habit): *Cost Management + Billing → Budgets → e.g.
+$20/month, email at 50% and 90%*. Same rule as `docs\AZURE-PRODUCTION.md`
+§0 — and remember step 7 deletes everything in one command when you are
+done, so no orphaned bills.
+
 ---
 
 ## 1. Install the Azure CLI
