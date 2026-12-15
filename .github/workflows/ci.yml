@@ -37,7 +37,7 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Scan tracked + untracked files for secrets
         shell: pwsh
@@ -71,7 +71,7 @@ jobs:
         # Server" step below polls until the engine accepts connections -
         # that works on every image version.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Wait for SQL Server
         shell: pwsh
@@ -94,24 +94,24 @@ jobs:
       # relative path against its own folder (pipeline\), not the cwd.
       - name: Create OLTP database (01)
         shell: pwsh
-        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/01-oltp-setup.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/01-oltp-setup.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
 
       - name: Create data warehouse (02)
         shell: pwsh
-        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/02-warehouse-setup.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/02-warehouse-setup.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
 
       - name: Create audit table (08)
         shell: pwsh
-        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/08-ops-audit.sql -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+        run: ./pipeline/invoke-sqlfile.ps1 -File ../sql/08-ops-audit.sql -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
 
       - name: Run the ELT pipeline
         shell: pwsh
-        run: ./pipeline/run-pipeline.ps1 -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
+        run: ./pipeline/run-pipeline.ps1 -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD
 
       - name: Quality gate - 11 checks, exit 0 = PASS
         shell: pwsh
         run: |
-          ./pipeline/test-all.ps1 -Server localhost,1433 -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD -SkipAppCheck
+          ./pipeline/test-all.ps1 -Server 'localhost,1433' -SqlUser sa -SqlPassword $env:CI_SA_PASSWORD -SkipAppCheck
           # Same rule as the secret scan: propagate the gate's exit code,
           # or a FAIL would silently pass. Exit 0 = PASS = safe to promote.
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -122,9 +122,9 @@ jobs:
     needs: secret-scan
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
