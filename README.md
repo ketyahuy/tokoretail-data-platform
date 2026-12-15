@@ -1,5 +1,7 @@
 # 🛍️ TokoRetail Data Platform — Interview Project
 
+[![CI](https://github.com/ketyahuy/tokoretail-data-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/ketyahuy/tokoretail-data-platform/actions/workflows/ci.yml)
+
 A complete, end-to-end **data engineering mini-platform** built as the interview
 capstone for the *Programmer & Data Engineer* role (see
 `azure-data-engineering-guide/` chapters 19–21). It demonstrates the full
