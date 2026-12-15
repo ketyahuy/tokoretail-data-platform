@@ -67,6 +67,7 @@ Data Factory** version of the same pipeline.
 | `docs/ENVIRONMENTS.md` | DEV vs UAT: promotion flow, per-environment app configs, acceptance test | — |
 | `docs/SECURITY.md` | Security model: least privilege, write procs, secrets handling | — |
 | `docs/RUNBOOK.md` | Operations: start/stop, monitoring, incident response, backup/restore | — |
+| `docs/DEMO-REHEARSAL.md` | Interview demo script: 5-act walkthrough with expected results, Q&A, recovery, numbers to memorise | — |
 | `docs/DATA-DICTIONARY.md` | Every table + column, grain, keys, cross-database key map | — |
 | `docs/decisions/` | ADRs — the 8 architecture decisions with context & consequences | — |
 | `docs/AZURE-PRODUCTION.md` | Production-readiness checklist — what changes when a real subscription exists | — |
